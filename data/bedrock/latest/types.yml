@@ -131,6 +131,7 @@ ItemLegacy:
 
 # As of 1.26.40 the standalone `Item` encoding is gone: everything that used it now uses `ItemV4`.
 # As of 1.26.40 the net ID is a plain zigzag32 again; the oneOf variant tag that preceded it is gone.
+# Note: This is the latest version of Item serialization in Bedrock, but previous encodings continue to be used.
 ItemV4:
    network_id: li16
    count: lu16
@@ -515,6 +516,18 @@ Link:
 
 Links: Link[]varint
 
+PassengerOfBlockData:
+   block_position: BlockCoordinates
+   offset: vec3f
+   rotation: lf32
+   rotation_limit: lf32
+   emote_type: u8 =>
+      0: standing
+      1: riding
+      2: laying
+   block_type: lu64
+   pack_id: uuid
+
 EntityAttributes: []varint
    name: string
    min: lf32
@@ -693,6 +706,9 @@ Transaction:
          # HotBarSlot is the hot bar slot that the player was holding while clicking the entity. It should be used
          # to ensure that the hot bar slot and held item are correctly synchronised with the server.
          hotbar_slot: zigzag32
+         hand: u8 =>
+            0: main_hand
+            1: off_hand
          # HeldItem is the item that was held to interact with the entity. The server should check if this item
          # is actually present in the HotBarSlot.
          held_item: ItemV4
@@ -722,6 +738,9 @@ Transaction:
          # HeadPosition is the position of the player's head at the time of releasing the item. This is used
          # mainly for purposes such as spawning eating particles at that position.
          head_pos: vec3f
+         hand: u8 =>
+            0: main_hand
+            1: off_hand
 
 ItemStacks: ItemV4[]varint
 
@@ -884,11 +903,11 @@ PersonaPieceType: li32 =>
    - capes
    - classic_skin
    - emote
+   - coco
    - unsupported
 
 Skin:
    skin_id: string
-   play_fab_id: string
    skin_resource_pack: string
    skin_data: SkinImage
    animations: []varint
@@ -943,6 +962,7 @@ PlayerRecord:
          entity_unique_id: zigzag64
          username: string
          xbox_user_id: string
+         play_fab_id: string
          platform_chat_id: string
          build_platform: li32
          skin_data: Skin
@@ -1014,6 +1034,7 @@ Action: zigzag32 =>
    # Deprecated. Corresponds to Player Auth Input InputData::ClientAckServerData bit 44 Not sent when using server authoritative movement as specified in StartGamePacket. This is now deprecated because only server authoritative movement exists.
    36: received_server_data
    37: start_using_item
+   38: swap_offhand
 
 # Source and Destination point to the source slot from which Count of the item stack were taken and the
 # destination slot to which this item was moved.
@@ -1136,6 +1157,7 @@ ItemStackRequest:
          # CraftLoomRecipeStackRequestAction is sent when a loom recipe is crafted. It simply contains the
          # pattern identifier to figure out what pattern is meant to be applied to the item.
          - craft_loom_request
+         - craft_disc_press
          # CraftNonImplementedStackRequestAction is an action sent for inventory actions that aren't yet implemented
          # in the new system. These include, for example, anvils.
          - non_implemented  # anvils aren't fully implemented yet
@@ -1225,6 +1247,9 @@ ItemStackRequest:
             # Pattern is the pattern identifier for the loom recipe.
             pattern: string
             # TimesCrafted is how many times the recipe was crafted.
+            times_crafted: u8
+         if craft_disc_press:
+            track_sound_event_id: string
             times_crafted: u8
          if non_implemented: void
          if results_deprecated:
@@ -1590,6 +1615,8 @@ WindowType: i8 =>
    34: chest_boat
    35: decorated_pot
    36: crafter
+   38: disc_press
+   39: virtual_container
 
 # Used in inventory transactions. 
 ContainerSlotType: u8 =>
@@ -1660,7 +1687,11 @@ ContainerSlotType: u8 =>
    - registry # 125
    - recipe_food
    - recipe_blocks
-   - recipe_furnace_items
+   - disc_press_block
+   - disc_press_dye
+   - disc_press_disc
+   - disc_press_result_preview
+   - virtual_container
 
 SoundType: varint =>
    - ItemUseOn
@@ -2277,6 +2308,12 @@ SoundType: varint =>
    - Mount
    - Dismount
    - StrawBedBreakLeave
+   - ConvertToFrostbite
+   - ConvertToZombie
+   - Crack
+   - IceBallThrow
+   - RecordFlurry
+   - ImitateFrostbite
    - Undefined
 
 # As of 1.26.30, sounds are now sent as strings with their registry name
@@ -2566,6 +2603,7 @@ MemoryCategoryCounter:
       - actor_rendering
       - block_ticking_queues
       - biome_storage
+      - blobs
       - cereal
       - circuit_system
       - client
@@ -2613,13 +2651,28 @@ MemoryCategoryCounter:
       - material_variation_manager
       - molang
       - ore_ui
-      - persona
+      - ore_ui_client
+      - persona_pieces
+      - persona_animations
+      - persona_characters
+      - persona_skin_packs
+      - persona_repo
       - player
       - render_chunk
       - render_chunk_index_buffer
       - render_chunk_vertex_buffer
       - rendering
+      - rendering_bgfx_init
+      - rendering_bgfx_start_frame
+      - rendering_block_tessellator
+      - rendering_end_frame
+      - rendering_graphics_tasks_init
       - rendering_library
+      - rendering_polygon_operator_pool
+      - rendering_pbr_texture_data
+      - rendering_render_registry
+      - rendering_setup
+      - rendering_vertices
       - request_log
       - resource_packs
       - sound
@@ -2627,11 +2680,11 @@ MemoryCategoryCounter:
       - sub_chunk_block_data
       - sub_chunk_light_data
       - textures
-      - vr
       - weather_renderer
       - world_generator
       - tasks
       - test
+      - test_load_test_tags
       - scripting
       - scripting_runtime
       - scripting_context
@@ -2651,6 +2704,9 @@ MemoryCategoryCounter:
       - gameface_media
       - gameface_json
       - gameface_script_engine
+      - gameface_script
+      - gameface_layout
+      - executable
    bytes: lu64
 
 VoxelCells:
@@ -2694,6 +2750,8 @@ ServerJoinInformation:
       if true: GatheringJoinInfo
    store_entry_point_info?: StoreEntryPointInfo
    presence_info?: PresenceInfo
+   managed_chat_join_info?:
+      enabled: bool
 
 
 DisconnectFailReason: zigzag32 =>
@@ -2848,6 +2906,16 @@ DisconnectFailReason: zigzag32 =>
    - editor_not_allowed
    - missing_structure_data
    - unsupported_transport
+   - sub_client_login_not_bound
+   - session_runtime_error
+   - session_invalid_response
+   - session_network_error
+   - session_service_error
+   - session_service_unavailable
+   - session_throttled
+   - session_request_rejected
+   - session_unknown_error
+   - broken_data
 
 FullContainerName:
    container_id: ContainerSlotType
@@ -3167,7 +3235,7 @@ BiomeReplacementData:
    # ReplacementIndex is the index of the replacement.
    replacement_index: lu32
 
-EaseType: u8 =>
+EaseType: varint =>
    - Linear
    - Spring
    - InQuad
@@ -3269,50 +3337,29 @@ DebugMarkerData:
    duration: lu64
 
 DataStorePropertyValue:
-   type: li32 =>
-      0: none
+   type: varint =>
+      0: double
       1: bool
-      2: int64
-      4: string
-      6: map
+      2: string
    value: type ?
-      if none: void
+      if double: lf64
       if bool: bool
-      if int64: li64
       if string: string
-      if map: DataStoreMapEntry[]varint
-
-DataStoreMapEntry:
-   key: string
-   value: DataStorePropertyValue
 
 DataStoreChangeEntry:
-   change_type: lu32 =>
+   change_type: varint =>
       0: update
       1: change
       2: removal
+   name: string
    _: change_type ?
       if update:
-         name: string
-         property: string
-         path: string
-         data_type: lu32 =>
-            0: double
-            1: bool
-            2: string
-         data: data_type ?
-            if double: lf64
-            if bool: bool
-            if string: string
+         data: DataStorePropertyValue
          update_count: lu32
-         path_update_count: lu32
       if change:
-         name: string
-         property: string
          update_count: lu32
          new_value: DataStorePropertyValue
-      if removal:
-         name: string
+      if removal: void
 
 WaypointWorldPosition:
    position: vec3f
@@ -3373,33 +3420,55 @@ AttributeData:
       0: bool
       1: float
       2: colour
+      3: string
    _: type ?
       if bool:
          bool_value: bool
-         bool_operation?: li32
+         bool_operation: string
       if float:
          float_value: lf32
-         float_operation?: li32
+         float_operation: string
          float_constraint_min?: lf32
          float_constraint_max?: lf32
       if colour:
          colour_value: li32
-         colour_operation?: li32
+         colour_operation: string
+      if string:
+         string_value: string
+         string_operation: string
 
 EnvironmentAttributeData:
    attribute_name: string
-   from_attribute?: AttributeData
-   attribute: AttributeData
-   to_attribute?: AttributeData
-   current_transition_ticks: lu32
-   total_transition_ticks: lu32
-   ease_type: li32
-   local_transition_ticks: lu32
-   noise_transition: bool
+   payload_type: varint =>
+      0: constant
+      1: transition
+      2: noise_transition
+   _: payload_type ?
+      if constant:
+         attribute: AttributeData
+      if transition:
+         from_attribute: AttributeData
+         to_attribute: AttributeData
+         total_transition_ticks: varint
+         current_transition_ticks: varint
+         ease_type: EaseType
+         clock_name: string
+      if noise_transition:
+         from_attribute: AttributeData
+         to_attribute: AttributeData
+         total_transition_ticks: varint
+         current_transition_ticks: varint
+         ease_type: EaseType
+         clock_name: string
+         local_transition_ticks: varint
+         noise_name: string
+         noise_alignment:
+            type: u8 =>
+               0: min_local_transition_end
+            value: varint
 
 AttributeLayerData:
    name: string
-   noise_name?: string
    dimension_id: zigzag32
    settings: AttributeLayerSettings
    environment_attributes: EnvironmentAttributeData[]varint
@@ -3409,8 +3478,8 @@ EntityDiagnosticTimingInfo:
    entity: string
    duration_nanos: lu64
    percent_of_total: u8
-   position: vec3f
-   dimension: string
+   position?: vec3f
+   dimension?: string
 
 SystemDiagnosticTimingInfo:
    display_name: string
